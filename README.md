@@ -1,6 +1,7 @@
 # WT-XVM — War Thunder Tactical Overlay
 
 **WT-XVM** is an open-source tactical overlay and second-screen dashboard for **War Thunder** on Windows. It displays player statistics, real-time battle telemetry, enemy aircraft tracking, FPE timers, and tactical **"Воздух!" / "Air!"** callouts in a transparent click-through overlay (plus any browser on a second monitor).
+> Гайд на мод: https://youtu.be/psx2_ojJ2mA?si=58flywbQSDlrf083 
 
 > **📥 Скачать готовый EXE / Direct Download:**  
 > **[⬇ Скачать `WT-XVM.exe` (прямая ссылка)](https://github.com/Ikaros0102/XVM_WarThunder/raw/main/dist/WT-XVM.exe)** *(или открыть [`dist/WT-XVM.exe`](dist/WT-XVM.exe) в репозитории / [Releases](https://github.com/Ikaros0102/XVM_WarThunder/releases))*
