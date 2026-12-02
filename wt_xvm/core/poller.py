@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import time
 from dataclasses import fields, is_dataclass
 from typing import TYPE_CHECKING, Any, Callable
@@ -58,8 +59,34 @@ def _split_current_battle_items(
     return items[:cut_idx], items[cut_idx:], crossed_battle_boundary
 
 
+def extract_player_heading(map_objects: Any) -> float | None:
+    """Compute player compass heading in [0, 360) clockwise from North via /map_obj.json Player (dx, dy)."""
+    if not isinstance(map_objects, list):
+        return None
+    for obj in map_objects:
+        if not isinstance(obj, dict) or obj.get("icon") != "Player":
+            continue
+        dx = obj.get("dx")
+        dy = obj.get("dy")
+        if (
+            isinstance(dx, (int, float))
+            and not isinstance(dx, bool)
+            and isinstance(dy, (int, float))
+            and not isinstance(dy, bool)
+        ):
+            dx_f = float(dx)
+            dy_f = float(dy)
+            if not (math.isfinite(dx_f) and math.isfinite(dy_f)):
+                return None
+            if (dx_f * dx_f + dy_f * dy_f) <= 1e-8:
+                return None
+            deg = round(math.degrees(math.atan2(dx_f, -dy_f)) % 360.0, 1)
+            return 0.0 if deg >= 360.0 else deg
+    return None
+
+
 class WarThunderPoller:
-    """Polls /map_info.json, /hudmsg, and /gamechat incrementally without crashing when offline."""
+    """Polls /map_info.json, /map_obj.json, /hudmsg, and /gamechat incrementally without crashing when offline."""
 
     def __init__(
         self,
@@ -393,6 +420,16 @@ class WarThunderPoller:
         except Exception as exc:
             logger.debug("Error polling /gamechat: %s", exc)
 
+        # /map_obj.json heading extraction (clockwise degrees from North)
+        try:
+            obj_resp = await client.get(f"{base_url}/map_obj.json")
+            if obj_resp.status_code == 200:
+                heading = extract_player_heading(obj_resp.json())
+                if self.state.set_player_heading(heading):
+                    changed = True
+        except Exception as exc:
+            logger.debug("Error polling /map_obj.json: %s", exc)
+
         if self.state.purge_expired_air_alert():
             changed = True
 
@@ -406,9 +443,12 @@ class WarThunderPoller:
             while not self._stop_event.is_set():
                 try:
                     connected = await self.poll_once(client)
-                    sleep_sec = 0.5 if (connected and self.state.battle_active) else 1.5
-                    if connected and not self.state.battle_active:
+                    if connected and self.state.battle_active:
+                        sleep_sec = 0.15 if self.state.air_alert is not None else 0.5
+                    elif connected:
                         sleep_sec = 1.0
+                    else:
+                        sleep_sec = 1.5
                 except Exception as exc:
                     logger.error("Unexpected poller loop error: %s", exc)
                     sleep_sec = 2.0

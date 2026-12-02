@@ -215,6 +215,7 @@ class BattleSessionState:
 
         self.players: dict[str, PlayerState] = {}
         self.air_alert: AirAlertState | None = None
+        self.player_heading: float | None = None
         self.provider_status = ProviderStatus()
         self.ocr_status = OcrStatus()
         self._last_killer_by_victim: dict[str, str] = {}
@@ -228,6 +229,7 @@ class BattleSessionState:
         """Clear active match state when returning to hangar or changing maps."""
         self.players.clear()
         self.air_alert = None
+        self.player_heading = None
         self.ocr_status = OcrStatus()
         self._last_killer_by_victim.clear()
         self._combat_opponents.clear()
@@ -254,6 +256,7 @@ class BattleSessionState:
             player.disconnected = False
             player.nuke_threat = False
         self.air_alert = None
+        self.player_heading = None
         self._last_killer_by_victim.clear()
         self._combat_opponents.clear()
         self._inferred_team_keys.clear()
@@ -847,6 +850,26 @@ class BattleSessionState:
                     player.clan_tag = prefix.strip()
                 player.display_nick = rest.strip()
 
+    def set_player_heading(self, heading: float | None) -> bool:
+        """Update local player compass heading; return True only when an active Air Alert UI needs broadcast."""
+        if heading is None:
+            normalized: float | None = None
+        else:
+            normalized = round(heading % 360.0, 1)
+            if normalized >= 360.0:
+                normalized = 0.0
+
+        prev = self.player_heading
+        self.player_heading = normalized
+        if self.air_alert is None:
+            return False
+        if (prev is None) != (normalized is None):
+            return True
+        if prev is None or normalized is None:
+            return False
+        diff = abs(((normalized - prev + 540.0) % 360.0) - 180.0)
+        return diff >= 1.0
+
     def purge_expired_air_alert(self) -> bool:
         """Clear air_alert once expired. Returns True if cleared."""
         if self.air_alert is not None and self._clock() >= self.air_alert.expires_at:
@@ -895,6 +918,7 @@ class BattleSessionState:
             enemies=enemies,
             unassigned_count=unassigned_count,
             air_alert=self.air_alert if self.config.air_alert_enabled else None,
+            player_heading=self.player_heading,
             enemy_air=self.compute_enemy_air(),
             provider_status=self.provider_status.model_copy(),
             ocr_status=self.ocr_status.model_copy(),

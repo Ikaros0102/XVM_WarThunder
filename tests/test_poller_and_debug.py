@@ -11,7 +11,7 @@ from wt_xvm.config import AppConfig
 from wt_xvm.core.battle_state import BattleSessionState
 from wt_xvm.core.debug_recorder import DebugSessionRecorder
 from wt_xvm.core.log_parser import LogParser
-from wt_xvm.core.poller import WarThunderPoller
+from wt_xvm.core.poller import WarThunderPoller, extract_player_heading
 from wt_xvm.core.vehicle_db import VehicleDB
 from wt_xvm.ocr.tab_watcher import TabOcrWatcher
 
@@ -284,3 +284,88 @@ async def test_hangar_cursor_drain_and_crossed_boundary_preserves_tab_roster():
         assert state.players["bowman"].team == "enemy"
         assert state.players["ikaros_02"].kills == 1
         assert state.players["bowman"].deaths == 1
+
+
+def test_extract_player_heading_cardinal_and_diagonal_vectors():
+    assert extract_player_heading([{"icon": "Player", "dx": 0.0, "dy": -1.0}]) == 0.0
+    assert extract_player_heading([{"icon": "Player", "dx": 1.0, "dy": 0.0}]) == 90.0
+    assert extract_player_heading([{"icon": "Player", "dx": 0.0, "dy": 1.0}]) == 180.0
+    assert extract_player_heading([{"icon": "Player", "dx": -1.0, "dy": 0.0}]) == 270.0
+    assert extract_player_heading([{"icon": "Player", "dx": -1.0, "dy": -1.0}]) == 315.0
+    assert extract_player_heading([{"icon": "Player", "dx": 1.0, "dy": -1.0}]) == 45.0
+
+    # Zero vector, missing player, or non-list payloads return None safely
+    assert extract_player_heading([{"icon": "Player", "dx": 0.0, "dy": 0.0}]) is None
+    assert extract_player_heading([{"icon": "Airfield", "dx": 1.0, "dy": 0.0}]) is None
+    assert extract_player_heading(None) is None
+
+
+@pytest.mark.asyncio
+async def test_poller_extracts_player_heading_and_broadcasts_during_air_alert():
+    fake_now = [100.0]
+    cfg = AppConfig(log_language="ru", air_alert_duration_sec=10)
+    state = BattleSessionState(cfg, VehicleDB(), clock=lambda: fake_now[0])
+    parser = LogParser()
+    notifications: list[float | None] = []
+    poller = WarThunderPoller(
+        config=cfg,
+        state=state,
+        parser=parser,
+        on_change=lambda: notifications.append(state.player_heading),
+    )
+
+    scenario = {
+        "map": {"valid": True, "map_generation": 1},
+        "obj": [{"type": "ground_model", "icon": "Player", "x": 0.5, "y": 0.5, "dx": 1.0, "dy": 0.0}],
+        "chat": [],
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/map_info.json":
+            return httpx.Response(200, json=scenario["map"])
+        if request.url.path == "/map_obj.json":
+            return httpx.Response(200, json=scenario["obj"])
+        if request.url.path == "/hudmsg":
+            return httpx.Response(200, json={"events": [], "damage": []})
+        if request.url.path == "/gamechat":
+            return httpx.Response(200, json=scenario["chat"])
+        return httpx.Response(404)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        # Step 1: Enter battle -> heading is 90.0 (initial battle transition notifies once)
+        assert await poller.poll_once(client) is True
+        assert state.player_heading == 90.0
+        assert len(notifications) == 1
+
+        # Step 2: Turning with NO active Air Alert updates state.player_heading without spamming WS notifications
+        scenario["obj"] = [{"icon": "Player", "dx": 0.0, "dy": 1.0}]
+        assert await poller.poll_once(client) is True
+        assert state.player_heading == 180.0
+        assert len(notifications) == 1
+
+        # Step 3: Air Alert fires via /gamechat
+        scenario["chat"] = [
+            {
+                "id": 1,
+                "msg": "Воздух! Азимут 330, высота около 400",
+                "sender": "Ally1",
+                "mode": "Команда",
+                "enemy": False,
+            }
+        ]
+        assert await poller.poll_once(client) is True
+        assert state.air_alert is not None
+        assert len(notifications) == 2
+
+        # Step 4: Turning during an active Air Alert MUST notify immediately (>= 1 deg change)
+        scenario["chat"] = []
+        scenario["obj"] = [{"icon": "Player", "dx": -1.0, "dy": -1.0}]
+        assert await poller.poll_once(client) is True
+        assert state.player_heading == 315.0
+        assert state.snapshot().player_heading == 315.0
+        assert len(notifications) == 3
+
+        # Step 5: Tiny jitter (< 1 deg) does NOT spam extra notifications
+        scenario["obj"] = [{"icon": "Player", "dx": -1.0, "dy": -1.005}]
+        assert await poller.poll_once(client) is True
+        assert len(notifications) == 3

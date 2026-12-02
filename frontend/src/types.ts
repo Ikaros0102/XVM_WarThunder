@@ -82,6 +82,7 @@ export interface SessionSnapshot {
   enemies: PlayerState[];
   unassigned_count: number;
   air_alert: AirAlertState | null;
+  player_heading: number | null;
   enemy_air: EnemyAirSummary;
   provider_status: ProviderStatus;
   ocr_status: OcrStatus;

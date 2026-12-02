@@ -120,6 +120,7 @@ class SessionSnapshot(BaseModel):
     enemies: list[PlayerState] = Field(default_factory=list)
     unassigned_count: int = 0
     air_alert: AirAlertState | None = None
+    player_heading: float | None = None
     enemy_air: EnemyAirSummary = Field(default_factory=EnemyAirSummary)
     provider_status: ProviderStatus = Field(default_factory=ProviderStatus)
     ocr_status: OcrStatus = Field(default_factory=OcrStatus)

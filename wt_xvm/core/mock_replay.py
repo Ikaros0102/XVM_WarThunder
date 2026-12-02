@@ -194,6 +194,8 @@ class MockReplayController:
         self.state.mock_mode = True
         self.state.wt_connected = True
         self.state.battle_active = True
+        demo_step = 0
+        self.state.set_player_heading(45.0)
 
         allies, enemies = _MOCK_ROSTERS[lang]
         # Temporarily suppress network stats queue during mock replay & assign deterministic demo stats
@@ -228,6 +230,9 @@ class MockReplayController:
                     except asyncio.TimeoutError:
                         pass
 
+                demo_step += 1
+                self.state.set_player_heading((45.0 + demo_step * 12.0) % 360.0)
+
                 if kind == "hud":
                     ev = self.parser.parse_hud_message(payload[0], timestamp=ts, language=lang)
                     if ev is not None:
@@ -248,7 +253,9 @@ class MockReplayController:
 
             # Keep battle active while ticking down air alert expiration cleanly
             while not self._stop_event.is_set() and self.state.mock_mode:
-                if self.state.purge_expired_air_alert():
+                demo_step += 1
+                heading_changed = self.state.set_player_heading((45.0 + demo_step * 12.0) % 360.0)
+                if self.state.purge_expired_air_alert() or heading_changed:
                     self._notify()
                 try:
                     await asyncio.wait_for(self._stop_event.wait(), timeout=0.5)

@@ -15,6 +15,7 @@ const DEFAULT_SNAPSHOT: SessionSnapshot = {
   enemies: [],
   unassigned_count: 0,
   air_alert: null,
+  player_heading: null,
   enemy_air: { planes: 0, helicopters: 0, plane_list: [], helicopter_list: [] },
   provider_status: {
     name: 'ThunderSkill',
@@ -403,6 +404,7 @@ export const App: React.FC = () => {
             >
               <AirAlertWidget
                 alert={snapshot.air_alert}
+                playerHeading={snapshot.player_heading}
                 enabled={config.air_alert_enabled}
                 durationSec={config.air_alert_duration_sec}
                 styleVariant={config.air_alert_style}
